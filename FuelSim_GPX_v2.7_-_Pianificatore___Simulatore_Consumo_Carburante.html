@@ -1,0 +1,2249 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <title>FuelSim GPX v2.7 - Pianificatore & Simulatore Consumo Carburante</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Sblocco esplicito input e selettori su iOS Safari & Android Chrome */
+    input[type="text"],
+    input[type="number"],
+    select,
+    button {
+      pointer-events: auto !important;
+      touch-action: manipulation;
+    }
+
+    input[type="text"],
+    input[type="number"] {
+      -webkit-user-select: text !important;
+      user-select: text !important;
+    }
+
+    /* Slider ergonomici touch-friendly */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+      height: 30px;
+      pointer-events: auto !important;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 8px;
+      border-radius: 999px;
+      background: #cbd5e1;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -7px;
+      background-color: #2563eb;
+      height: 22px;
+      width: 22px;
+      border-radius: 50%;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.45);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:active {
+      transform: scale(1.18);
+    }
+
+    /* Menu tendina autocompletamento sempre cliccabile sopra ogni layer */
+    .autocomplete-dropdown {
+      max-height: 250px;
+      overflow-y: auto;
+      z-index: 3000;
+      pointer-events: auto !important;
+    }
+
+    /* Marker personalizzati sulla mappa */
+    .custom-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 12px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
+    }
+
+    /* Evita sovrapposizioni z-index di Leaflet con dropdown */
+    .leaflet-pane { z-index: 10; }
+    .leaflet-top, .leaflet-bottom { z-index: 20; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+
+  <!-- HEADER SUPERIORE CON BADGE VERSIONE v2.7 (SENZA PULSANTE DEMO PREDAZZO) -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:h-16 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shadow-md shadow-blue-600/20 shrink-0">
+          <i data-lucide="gauge" class="w-5 h-5 text-white stroke-[2.2]"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <h1 class="text-base sm:text-xl font-black tracking-tight text-slate-900">
+              FuelSim <span class="text-blue-600">GPX</span>
+            </h1>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-300">
+              v2.7 • Kodiaq RS/TDI
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 truncate">Simulatore fisico su tracciato reale, altimetria e carico</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnExportGpxHeader" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>Esporta GPX</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- BANNER NOTIFICHE (Zero alert()) -->
+  <div id="toastBanner" class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 hidden max-w-md bg-slate-900 text-white px-4 py-3.5 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-3 pointer-events-none">
+    <i data-lucide="info" class="w-5 h-5 text-blue-400 shrink-0"></i>
+    <p id="toastMessage" class="text-xs sm:text-sm font-medium leading-snug"></p>
+  </div>
+
+  <!-- LAYOUT PRINCIPALE -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+
+      <!-- COLONNA CONFIGURAZIONE VEICOLO (4 COL SU DESKTOP) -->
+      <aside class="lg:col-span-4 space-y-5">
+        <section class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2.5">
+              <div class="p-2 rounded-xl bg-blue-50 text-blue-600">
+                <i data-lucide="car-front" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h2 class="text-base font-extrabold text-slate-900">Configurazione Veicolo</h2>
+                <p class="text-[11px] text-slate-500">Salvataggio automatico in memoria</p>
+              </div>
+            </div>
+            <button id="btnResetVehicle" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-blue-600 hover:bg-blue-50 border border-slate-200 transition cursor-pointer">
+              Reset
+            </button>
+          </div>
+
+          <!-- 1. Selettore Profili Rapidi -->
+          <div>
+            <label for="vehiclePreset" class="block text-xs font-bold text-slate-700 mb-1.5">Profilo vettura rapido</label>
+            <select id="vehiclePreset" class="w-full bg-slate-50 border-2 border-slate-300 text-slate-900 text-xs sm:text-sm font-bold rounded-xl px-3 py-3 focus:outline-none focus:border-blue-600">
+              <option value="kodiaq_rs_265">Škoda Kodiaq RS 2.0 TSI 4x4 265 CV (Benzina)</option>
+              <option value="kodiaq_tdi_193">Škoda Kodiaq 2.0 TDI 4x4 193 CV (Diesel)</option>
+              <option value="suv_tsi">SUV Sportivo 2.0 TSI (Benzina)</option>
+              <option value="berlina_media">Berlina Media Benzina</option>
+              <option value="utilitaria">Utilitaria Benzina</option>
+              <option value="monovolume_diesel">Monovolume / SUV Grande Diesel</option>
+              <option value="custom">Configurazione Personalizzata</option>
+            </select>
+          </div>
+
+          <!-- 2. Alimentazione + DUE Prezzi Separati Sempre Visibili -->
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <label for="fuelType" class="text-xs font-bold text-slate-700">Alimentazione attiva</label>
+              <select id="fuelType" class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 focus:outline-none focus:border-blue-600">
+                <option value="petrol">Benzina (34.2 MJ/L)</option>
+                <option value="diesel">Diesel (38.6 MJ/L)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <!-- Prezzo Benzina -->
+              <div id="petrolPriceBox" class="bg-white p-2.5 rounded-xl border border-slate-200 transition">
+                <div class="flex items-center justify-between mb-1">
+                  <label for="inputPricePetrol" class="text-[11px] font-bold text-slate-700">Prezzo Benzina (€/L)</label>
+                  <span id="badgeActivePetrol" class="hidden px-1.5 py-0.5 rounded text-[9px] font-black bg-blue-600 text-white">IN USO</span>
+                </div>
+                <input type="number" id="inputPricePetrol" min="0.50" max="4.50" step="0.01" value="1.85" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-extrabold text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600">
+              </div>
+
+              <!-- Prezzo Diesel -->
+              <div id="dieselPriceBox" class="bg-white p-2.5 rounded-xl border border-slate-200 transition">
+                <div class="flex items-center justify-between mb-1">
+                  <label for="inputPriceDiesel" class="text-[11px] font-bold text-slate-700">Prezzo Diesel (€/L)</label>
+                  <span id="badgeActiveDiesel" class="hidden px-1.5 py-0.5 rounded text-[9px] font-black bg-blue-600 text-white">IN USO</span>
+                </div>
+                <input type="number" id="inputPriceDiesel" min="0.50" max="4.50" step="0.01" value="1.75" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-extrabold text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600">
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs pt-1 border-t border-slate-200">
+              <span class="text-slate-600 font-medium">Tariffa applicata al calcolo:</span>
+              <span id="valPriceDisplay" class="font-black text-emerald-700">1.85 €/L</span>
+            </div>
+          </div>
+
+          <!-- 3. Massa a Vuoto + Carico Extra -->
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-700">Massa Totale su Strada</span>
+              <span id="valTotalMassDisplay" class="text-xs font-extrabold text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-md">1980 kg</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="inputEmptyMass" class="block text-[11px] font-semibold text-slate-600 mb-1">Massa a vuoto (kg)</label>
+                <input type="number" id="inputEmptyMass" min="700" max="3500" step="5" value="1830" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600">
+              </div>
+              <div>
+                <label for="inputPayloadMass" class="block text-[11px] font-semibold text-slate-600 mb-1">Carico extra (kg)</label>
+                <input type="number" id="inputPayloadMass" min="0" max="1200" step="10" value="150" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600">
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Parametri Aerodinamici & Rotolamento -->
+          <div class="grid grid-cols-3 gap-2">
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <label for="inputCx" class="block text-[10px] font-bold text-slate-600 mb-1">Cx Aero</label>
+              <input type="number" id="inputCx" min="0.18" max="0.60" step="0.01" value="0.31" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600">
+            </div>
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <label for="inputArea" class="block text-[10px] font-bold text-slate-600 mb-1">Area (m²)</label>
+              <input type="number" id="inputArea" min="1.50" max="4.00" step="0.01" value="2.68" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600">
+            </div>
+            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+              <label for="inputCrr" class="block text-[10px] font-bold text-slate-600 mb-1">Attrito Crr</label>
+              <input type="number" id="inputCrr" min="0.007" max="0.025" step="0.0005" value="0.0115" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600">
+            </div>
+          </div>
+
+          <!-- 5. Rendimento Motore -->
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div class="flex items-center justify-between mb-1">
+              <label for="inputEfficiency" class="text-xs font-bold text-slate-700">Rendimento globale (η)</label>
+              <span id="valEffDisplay" class="text-xs font-black text-blue-600">33.0%</span>
+            </div>
+            <input type="range" id="inputEfficiency" min="20" max="42" step="0.5" value="33.0" class="w-full">
+            <div class="flex items-center justify-between mt-1">
+              <span id="drivingStyleBadge" class="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-100 text-blue-800">
+                Guida regolare efficiente
+              </span>
+              <span class="text-[10px] text-slate-500">20% – 42%</span>
+            </div>
+          </div>
+
+          <!-- 6. Opzione Calibrazione su Consumo Reale Pianura (90 km/h) -->
+          <div class="bg-amber-50/90 p-3.5 rounded-2xl border border-amber-200">
+            <div class="flex items-start gap-2.5 mb-2">
+              <input type="checkbox" id="useCalibration" class="mt-0.5 w-4 h-4 rounded accent-blue-600 cursor-pointer shrink-0">
+              <label for="useCalibration" class="text-xs font-bold text-slate-800 cursor-pointer leading-snug">
+                Calibra su consumo reale in pianura a 90 km/h (L/100km)
+              </label>
+            </div>
+            <div class="flex items-center gap-2 pl-6">
+              <input type="number" id="inputBaseConsumption" min="2.5" max="25" step="0.1" value="8.2" disabled class="w-24 bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-900 disabled:opacity-50 focus:outline-none focus:border-blue-600">
+              <span class="text-xs font-bold text-slate-600">L / 100 km</span>
+            </div>
+            <p id="calibrationNote" class="text-[11px] text-amber-900 pl-6 mt-1.5 hidden">
+              Fattore correttivo applicato: <strong id="calibrationFactorDisplay">1.00x</strong>
+            </p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- COLONNA PIANIFICAZIONE, MAPPA E RISULTATI (8 COL SU DESKTOP) -->
+      <div class="lg:col-span-8 space-y-5">
+
+        <!-- CARD PIANIFICAZIONE PERCORSO (3 TAB) -->
+        <section class="bg-white border border-slate-200 rounded-2xl shadow-xs relative z-20">
+          <!-- Barra Tab -->
+          <div class="bg-slate-50 border-b border-slate-200 p-2 sm:p-3 rounded-t-2xl">
+            <div class="grid grid-cols-3 gap-1.5 sm:gap-2">
+              <button type="button" id="tabBtnMap" class="flex items-center justify-center gap-1.5 py-3 px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-extrabold bg-white text-blue-600 shadow-xs border border-slate-300 transition cursor-pointer">
+                <i data-lucide="map-pinned" class="w-4 h-4 shrink-0"></i>
+                <span class="truncate">Crea su Mappa</span>
+              </button>
+              <button type="button" id="tabBtnGpx" class="flex items-center justify-center gap-1.5 py-3 px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 hover:bg-white/70 transition cursor-pointer">
+                <i data-lucide="file-up" class="w-4 h-4 shrink-0"></i>
+                <span class="truncate">Carica GPX</span>
+              </button>
+              <button type="button" id="tabBtnManual" class="flex items-center justify-center gap-1.5 py-3 px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 hover:bg-white/70 transition cursor-pointer">
+                <i data-lucide="sliders-horizontal" class="w-4 h-4 shrink-0"></i>
+                <span class="truncate">Calcolo Manuale</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 1: CREA SU MAPPA -->
+          <div id="panelMap" class="p-3.5 sm:p-5 space-y-3.5">
+            <!-- Scorciatoie rapide 1-tap -->
+            <div class="flex flex-wrap items-center gap-1.5 pb-1">
+              <span class="text-[11px] font-bold text-slate-500 mr-1">Tratte rapide:</span>
+              <button type="button" data-quick-route="costalunga" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-extrabold transition cursor-pointer">
+                Bolzano → Predazzo (Costalunga)
+              </button>
+              <button type="button" data-quick-route="sanlugano" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold transition cursor-pointer">
+                Bolzano → Predazzo (S. Lugano)
+              </button>
+              <button type="button" data-quick-route="caldaro" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold transition cursor-pointer">
+                Bolzano → Caldaro
+              </button>
+              <button type="button" data-quick-route="merano" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold transition cursor-pointer">
+                Bolzano → Merano
+              </button>
+            </div>
+
+            <!-- Contenitore campi Partenza, Tappe, Destinazione -->
+            <div id="waypointsContainer" class="space-y-2.5 relative z-30">
+              <!-- Campi generati dinamicamente da JS senza alcun attributo disabled/readonly -->
+            </div>
+
+            <!-- Pulsanti di comando percorso -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="btnAddWaypoint" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-extrabold border border-slate-300 transition cursor-pointer">
+                  <i data-lucide="plus-circle" class="w-4 h-4 text-blue-600"></i>
+                  <span>+ Tappa</span>
+                </button>
+                <button type="button" id="btnSwapWaypoints" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-extrabold border border-slate-300 transition cursor-pointer">
+                  <i data-lucide="arrow-up-down" class="w-4 h-4 text-slate-600"></i>
+                  <span>Inverti</span>
+                </button>
+                <button type="button" id="btnClearMapRoute" class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-xs font-bold border border-slate-200 transition cursor-pointer">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  <span>Svuota campi</span>
+                </button>
+              </div>
+
+              <button type="button" id="btnCalculateRoute" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-blue-600/20 transition cursor-pointer">
+                <i data-lucide="navigation" class="w-4 h-4"></i>
+                <span>Calcola Percorso</span>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <p class="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
+                <span>Digita città/indirizzo (es. <em>Bolzano</em>, <em>Predazzo</em>) e premi <strong>Calcola Percorso</strong>, oppure <strong>tocca la mappa</strong>.</span>
+              </p>
+
+              <!-- Toggle rapido Andata + Ritorno sopra la mappa -->
+              <button type="button" id="btnToggleRoundTripMap" aria-pressed="false" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border-2 border-slate-300 bg-slate-50 hover:border-blue-400 text-slate-800 font-extrabold text-xs transition cursor-pointer">
+                <i data-lucide="repeat" class="w-3.5 h-3.5 text-blue-600"></i>
+                <span>Andata + Ritorno</span>
+                <span class="rt-pill px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">OFF</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 2: CARICA GPX -->
+          <div id="panelGpx" class="hidden p-3.5 sm:p-5 space-y-4">
+            <div id="gpxDropzone" class="border-2 border-dashed border-slate-300 hover:border-blue-500 bg-slate-50 hover:bg-blue-50/50 rounded-2xl p-5 sm:p-6 text-center transition cursor-pointer group">
+              <input type="file" id="gpxFileInput" accept=".gpx,application/gpx+xml,text/xml" class="hidden">
+              <div class="w-12 h-12 rounded-full bg-white border border-slate-200 text-blue-600 flex items-center justify-center mx-auto mb-2.5 shadow-xs group-hover:scale-105 transition">
+                <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-extrabold text-slate-900">Tocca per scegliere o trascina un file <span class="text-blue-600">.GPX</span></p>
+              <p class="text-xs text-slate-500 mt-1">Funziona con file da telefono, PC, Komoot, BRouter, Garmin</p>
+              <p id="gpxFileStatus" class="mt-2.5 text-xs font-bold text-emerald-800 bg-emerald-50 inline-block px-3 py-1 rounded-full border border-emerald-200 hidden"></p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" id="btnLoadDemoGpxTab" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-extrabold transition cursor-pointer">
+                <i data-lucide="mountain" class="w-4 h-4"></i>
+                <span>Carica Bolzano – Passo Costalunga – Predazzo</span>
+              </button>
+
+              <button type="button" id="btnToggleRoundTripGpx" aria-pressed="false" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border-2 border-slate-300 bg-slate-50 hover:border-blue-400 text-slate-800 font-extrabold text-xs transition cursor-pointer">
+                <i data-lucide="repeat" class="w-3.5 h-3.5 text-blue-600"></i>
+                <span>Andata + Ritorno</span>
+                <span class="rt-pill px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">OFF</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <div class="flex items-center justify-between mb-1">
+                  <label for="gpxNoiseFilter" class="text-xs font-bold text-slate-700">Filtro rumore altimetrico</label>
+                  <span id="valNoiseDisplay" class="text-xs font-extrabold text-blue-600">2.0 m</span>
+                </div>
+                <input type="range" id="gpxNoiseFilter" min="0" max="8" step="0.5" value="2.0" class="w-full">
+              </div>
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <div class="flex items-center justify-between mb-1">
+                  <label for="gpxSpeedOverride" class="text-xs font-bold text-slate-700">Velocità media stimata</label>
+                  <span id="valGpxSpeedDisplay" class="text-xs font-extrabold text-blue-600">60 km/h</span>
+                </div>
+                <input type="range" id="gpxSpeedOverride" min="25" max="135" step="5" value="60" class="w-full">
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: CALCOLO MANUALE -->
+          <div id="panelManual" class="hidden p-3.5 sm:p-5 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <label for="manualDist" class="block text-xs font-bold text-slate-700 mb-1.5">Distanza solo andata (km)</label>
+                <input type="number" id="manualDist" min="0.5" max="3000" step="0.5" value="54.0" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-extrabold text-slate-900 focus:outline-none focus:border-blue-600">
+              </div>
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <label for="manualEleGain" class="block text-xs font-bold text-slate-700 mb-1.5">Dislivello D+ andata (m)</label>
+                <input type="number" id="manualEleGain" min="0" max="20000" step="10" value="1590" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-extrabold text-amber-600 focus:outline-none focus:border-blue-600">
+              </div>
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <label for="manualEleLoss" class="block text-xs font-bold text-slate-700 mb-1.5">Dislivello D- andata (m)</label>
+                <input type="number" id="manualEleLoss" min="0" max="20000" step="10" value="830" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-extrabold text-emerald-600 focus:outline-none focus:border-blue-600">
+              </div>
+            </div>
+
+            <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <label for="manualSpeed" class="text-xs font-bold text-slate-700">Velocità media:</label>
+                  <span id="valManualSpeedDisplay" class="text-xs font-black text-blue-600">55 km/h</span>
+                </div>
+                <button type="button" id="btnToggleRoundTripManual" aria-pressed="false" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 border-slate-300 bg-white hover:border-blue-400 text-slate-800 font-extrabold text-xs transition cursor-pointer">
+                  <i data-lucide="repeat" class="w-3.5 h-3.5 text-blue-600"></i>
+                  <span>Andata + Ritorno</span>
+                  <span class="rt-pill px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">OFF</span>
+                </button>
+              </div>
+              <input type="range" id="manualSpeed" min="20" max="140" step="5" value="55" class="w-full">
+            </div>
+          </div>
+
+          <!-- MAPPA INTERATTIVA CONDIVISA -->
+          <div id="sharedMapWrapper" class="relative border-t border-slate-200 rounded-b-2xl overflow-hidden z-10">
+            <div id="mapLoadingOverlay" class="hidden pointer-events-none absolute inset-0 z-30 bg-white/85 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center">
+              <div class="w-9 h-9 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-2"></div>
+              <p id="mapLoadingText" class="text-xs sm:text-sm font-extrabold text-slate-900">Calcolo percorso e quote altimetriche...</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">OSRM Routing + Open-Meteo Elevation</p>
+            </div>
+
+            <!-- Controlli Stile Mappa -->
+            <div class="absolute top-3 right-3 z-20 bg-white/95 backdrop-blur-xs rounded-xl shadow-md border border-slate-200 p-1 flex gap-1">
+              <button type="button" id="btnLayerOsm" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white transition cursor-pointer">
+                Stradale
+              </button>
+              <button type="button" id="btnLayerTopo" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+                Topografica
+              </button>
+            </div>
+
+            <div id="map" class="w-full h-64 sm:h-80"></div>
+          </div>
+        </section>
+
+        <!-- DASHBOARD RISULTATI & TELEMETRIA -->
+        <section class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
+          <!-- Intestazione & Toggle Principale Andata + Ritorno -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div class="min-w-0">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-blue-600">Risultati Simulazione Fisica</span>
+              <h2 id="activeRouteName" class="text-base sm:text-lg font-black text-slate-900 mt-0.5 truncate">Bolzano → Passo Costalunga → Predazzo</h2>
+              <div class="flex items-center gap-2 text-xs text-slate-500 mt-1">
+                <i data-lucide="clock" class="w-3.5 h-3.5 text-slate-400"></i>
+                <span id="estDurationDisplay">Tempo stimato: ~58 min</span>
+              </div>
+            </div>
+
+            <button type="button" id="btnToggleRoundTrip" aria-pressed="false" class="inline-flex items-center justify-between sm:justify-center gap-2.5 px-4 py-3 rounded-2xl border-2 border-slate-300 bg-slate-50 hover:border-blue-400 text-slate-800 font-extrabold text-xs sm:text-sm transition cursor-pointer shrink-0">
+              <div class="flex items-center gap-2">
+                <i data-lucide="repeat" class="w-4 h-4 text-blue-600"></i>
+                <span>Andata + Ritorno</span>
+              </div>
+              <span class="rt-pill px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">
+                OFF
+              </span>
+            </button>
+          </div>
+
+          <!-- BOX RIEPILOGO ANDATA VS RITORNO -->
+          <div id="roundTripSummaryCard" class="hidden bg-gradient-to-r from-blue-50 via-indigo-50/70 to-emerald-50/70 border border-blue-200 rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
+                <i data-lucide="git-compare" class="w-4 h-4 text-blue-600"></i>
+                Dettaglio Andata vs Ritorno
+              </span>
+              <span class="text-[11px] font-bold text-blue-700 bg-white px-2.5 py-0.5 rounded-full border border-blue-200">
+                Altimetria invertita al rientro
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div class="bg-white rounded-xl p-3 border border-blue-100 shadow-2xs">
+                <div class="flex items-center justify-between text-slate-500 font-bold mb-1">
+                  <span>1. Solo Andata</span>
+                  <span id="rtOutDist" class="text-[11px] font-extrabold text-slate-800">0.0 km</span>
+                </div>
+                <div class="flex items-baseline justify-between">
+                  <span id="rtOutLiters" class="text-base font-black text-slate-900">0.00 L</span>
+                  <span id="rtOutCost" class="text-xs font-extrabold text-emerald-600">0.00 €</span>
+                </div>
+                <p id="rtOutEle" class="text-[10px] text-amber-600 font-bold mt-1">Salita D+: +0 m</p>
+              </div>
+
+              <div class="bg-white rounded-xl p-3 border border-blue-100 shadow-2xs">
+                <div class="flex items-center justify-between text-slate-500 font-bold mb-1">
+                  <span>2. Solo Ritorno</span>
+                  <span id="rtRetDist" class="text-[11px] font-extrabold text-slate-800">0.0 km</span>
+                </div>
+                <div class="flex items-baseline justify-between">
+                  <span id="rtRetLiters" class="text-base font-black text-slate-900">0.00 L</span>
+                  <span id="rtRetCost" class="text-xs font-extrabold text-emerald-600">0.00 €</span>
+                </div>
+                <p id="rtRetEle" class="text-[10px] text-amber-600 font-bold mt-1">Salita D+: +0 m</p>
+              </div>
+
+              <div class="bg-blue-600 text-white rounded-xl p-3 shadow-xs">
+                <div class="flex items-center justify-between text-blue-100 font-bold mb-1">
+                  <span>Totale A/R</span>
+                  <span id="rtTotDist" class="text-[11px] font-extrabold text-white">0.0 km</span>
+                </div>
+                <div class="flex items-baseline justify-between">
+                  <span id="rtTotLiters" class="text-base font-black text-white">0.00 L</span>
+                  <span id="rtTotCost" class="text-xs font-extrabold text-blue-100">0.00 €</span>
+                </div>
+                <p id="rtTotAvg" class="text-[10px] text-blue-100 font-bold mt-1">Media A/R: 0.0 km/L</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 CARD KPI GRANDI E LEGGIBILI -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-3.5 sm:p-4 shadow-md shadow-blue-600/20">
+              <p id="kpiLitersLabel" class="text-[11px] font-bold uppercase tracking-wide text-blue-100">Litri Totali</p>
+              <div class="flex items-baseline gap-1.5 mt-1">
+                <span id="kpiTotalLiters" class="text-2xl sm:text-3xl font-black tracking-tight">0.00</span>
+                <span class="text-sm font-bold text-blue-200">L</span>
+              </div>
+              <p id="kpiEnergyWheel" class="text-[10px] text-blue-100 mt-1.5">Energia ruote: 0.0 kWh</p>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 sm:p-4">
+              <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Spesa Stimata</p>
+              <div class="flex items-baseline gap-1 mt-1">
+                <span id="kpiTotalCost" class="text-2xl sm:text-3xl font-black text-emerald-600">0.00</span>
+                <span class="text-sm font-extrabold text-emerald-600">€</span>
+              </div>
+              <p id="kpiCostPerKm" class="text-[10px] font-semibold text-slate-500 mt-1.5">0.00 €/km</p>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 sm:p-4">
+              <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Consumo Medio</p>
+              <div class="flex items-baseline gap-1 mt-1">
+                <span id="kpiKmPerL" class="text-2xl sm:text-3xl font-black text-slate-900">0.0</span>
+                <span class="text-xs font-bold text-slate-500">km/L</span>
+              </div>
+              <p id="kpiLPer100" class="text-[10px] font-bold text-blue-600 mt-1.5">0.0 L / 100 km</p>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 sm:p-4">
+              <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Distanza &amp; Quota</p>
+              <div class="flex items-baseline gap-1 mt-1">
+                <span id="kpiDistance" class="text-2xl sm:text-3xl font-black text-slate-900">0.0</span>
+                <span class="text-xs font-bold text-slate-500">km</span>
+              </div>
+              <p class="text-[10px] font-bold mt-1.5 flex items-center gap-2">
+                <span id="kpiEleGain" class="text-amber-600">+0 m</span>
+                <span id="kpiEleLoss" class="text-emerald-600">-0 m</span>
+              </p>
+            </div>
+          </div>
+
+          <!-- RIPARTIZIONE ENERGIA PER FORZA RESISTENTE -->
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 class="text-xs sm:text-sm font-extrabold text-slate-800">Ripartizione Consumo per Forza</h3>
+              <span id="slopeSummaryBadge" class="text-[11px] font-semibold text-slate-500">Pendenza max: 0.0% • Quota max: 0 m</span>
+            </div>
+
+            <div class="w-full h-3.5 bg-slate-200 rounded-full overflow-hidden flex mb-4">
+              <div id="barClimb" class="bg-amber-500 h-full transition-all duration-300" style="width: 34%"></div>
+              <div id="barAero" class="bg-blue-600 h-full transition-all duration-300" style="width: 33%"></div>
+              <div id="barRoll" class="bg-emerald-500 h-full transition-all duration-300" style="width: 33%"></div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div class="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-amber-500 shrink-0"></span>
+                  <div>
+                    <p class="font-bold text-slate-800">Salita (m·g·Δh+)</p>
+                    <p class="text-[10px] text-slate-400">Energia potenziale</p>
+                  </div>
+                </div>
+                <div class="text-right">
+                  <p id="bdClimbLiters" class="font-black text-slate-900">0.00 L</p>
+                  <p id="bdClimbPct" class="text-[10px] font-bold text-amber-600">0%</p>
+                </div>
+              </div>
+
+              <div class="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-blue-600 shrink-0"></span>
+                  <div>
+                    <p class="font-bold text-slate-800">Resistenza Aria</p>
+                    <p class="text-[10px] text-slate-400">½ ρ Cx A v² d</p>
+                  </div>
+                </div>
+                <div class="text-right">
+                  <p id="bdAeroLiters" class="font-black text-slate-900">0.00 L</p>
+                  <p id="bdAeroPct" class="text-[10px] font-bold text-blue-600">0%</p>
+                </div>
+              </div>
+
+              <div class="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
+                  <div>
+                    <p class="font-bold text-slate-800">Rotolamento</p>
+                    <p class="text-[10px] text-slate-400">Crr · m · g · d</p>
+                  </div>
+                </div>
+                <div class="text-right">
+                  <p id="bdRollLiters" class="font-black text-slate-900">0.00 L</p>
+                  <p id="bdRollPct" class="text-[10px] font-bold text-emerald-600">0%</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- GRAFICO SINCRONIZZATO CON LA MAPPA -->
+          <div id="chartSectionWrapper" class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-xs sm:text-sm font-extrabold text-slate-800">Profilo Altimetrico &amp; Litri Cumulati</h3>
+                <p class="text-[11px] text-slate-500">Passa o tocca il grafico per evidenziare la posizione sulla mappa</p>
+              </div>
+              <div class="flex items-center gap-3 text-[11px] font-bold">
+                <span class="flex items-center gap-1.5 text-sky-700">
+                  <span class="w-3 h-2.5 rounded-xs bg-sky-400/50 border border-sky-500"></span>
+                  Quota (m)
+                </span>
+                <span class="flex items-center gap-1.5 text-orange-600">
+                  <span class="w-3.5 h-0.5 bg-orange-500"></span>
+                  Litri (L)
+                </span>
+              </div>
+            </div>
+            <div class="relative h-56 sm:h-64 w-full">
+              <canvas id="telemetryChart"></canvas>
+            </div>
+          </div>
+        </section>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="border-t border-slate-200 bg-white py-5 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
+      <p><strong>FuelSim GPX v2.7</strong> — Simulatore Fisico di Consumo Carburante</p>
+      <p>Mappe © OpenStreetMap • Routing OSRM • Altimetria Open-Meteo</p>
+    </div>
+  </footer>
+
+  <!-- LOGICA JAVASCRIPT COMPLETA E SBLOCCATA -->
+  <script>
+    const STORAGE_KEY = 'fuelsim_gpx_v27_vehicle';
+
+    const PHYSICS = {
+      G: 9.81,
+      RHO_AIR: 1.20,
+      FUEL_MJ_L: {
+        petrol: 34.2,
+        diesel: 38.6
+      }
+    };
+
+    const VEHICLE_PRESETS = {
+      kodiaq_rs_265: {
+        name: "Škoda Kodiaq RS 2.0 TSI 4x4 265 CV (Benzina)",
+        fuelType: "petrol",
+        emptyMass: 1830,
+        payloadMass: 150,
+        cx: 0.31,
+        area: 2.68,
+        crr: 0.0115,
+        efficiency: 33.0,
+        baseConsumption: 8.2
+      },
+      kodiaq_tdi_193: {
+        name: "Škoda Kodiaq 2.0 TDI 4x4 193 CV (Diesel)",
+        fuelType: "diesel",
+        emptyMass: 1880,
+        payloadMass: 150,
+        cx: 0.31,
+        area: 2.68,
+        crr: 0.0115,
+        efficiency: 39.0,
+        baseConsumption: 6.0
+      },
+      suv_tsi: {
+        name: "SUV Sportivo 2.0 TSI (Benzina)",
+        fuelType: "petrol",
+        emptyMass: 1750,
+        payloadMass: 150,
+        cx: 0.33,
+        area: 2.60,
+        crr: 0.0120,
+        efficiency: 32.0,
+        baseConsumption: 8.5
+      },
+      berlina_media: {
+        name: "Berlina Media Benzina",
+        fuelType: "petrol",
+        emptyMass: 1420,
+        payloadMass: 120,
+        cx: 0.27,
+        area: 2.25,
+        crr: 0.0105,
+        efficiency: 34.0,
+        baseConsumption: 6.2
+      },
+      utilitaria: {
+        name: "Utilitaria Benzina",
+        fuelType: "petrol",
+        emptyMass: 1120,
+        payloadMass: 100,
+        cx: 0.31,
+        area: 2.10,
+        crr: 0.0110,
+        efficiency: 33.0,
+        baseConsumption: 5.4
+      },
+      monovolume_diesel: {
+        name: "Monovolume / SUV Grande Diesel",
+        fuelType: "diesel",
+        emptyMass: 1950,
+        payloadMass: 180,
+        cx: 0.32,
+        area: 2.75,
+        crr: 0.0118,
+        efficiency: 38.5,
+        baseConsumption: 6.8
+      }
+    };
+
+    // Tracciato iniziale precaricato: Bolzano -> Val d'Ega -> Passo Costalunga -> Vigo di Fassa -> Predazzo
+    const INITIAL_ROUTE_POINTS = [
+      { lat: 46.4983, lon: 11.3548, ele: 262, speedKmh: 45 },
+      { lat: 46.4895, lon: 11.3965, ele: 315, speedKmh: 55 },
+      { lat: 46.4670, lon: 11.4390, ele: 590, speedKmh: 55 },
+      { lat: 46.4415, lon: 11.4820, ele: 910, speedKmh: 60 },
+      { lat: 46.4235, lon: 11.5310, ele: 1220, speedKmh: 55 },
+      { lat: 46.4110, lon: 11.5760, ele: 1525, speedKmh: 50 },
+      { lat: 46.4045, lon: 11.6085, ele: 1752, speedKmh: 45 },
+      { lat: 46.4180, lon: 11.6520, ele: 1510, speedKmh: 55 },
+      { lat: 46.4195, lon: 11.6895, ele: 1380, speedKmh: 55 },
+      { lat: 46.3780, lon: 11.6630, ele: 1210, speedKmh: 65 },
+      { lat: 46.3420, lon: 11.6290, ele: 1095, speedKmh: 65 },
+      { lat: 46.3135, lon: 11.6015, ele: 1018, speedKmh: 50 }
+    ];
+
+    const QUICK_ROUTES = {
+      costalunga: {
+        title: 'Bolzano → Passo Costalunga → Predazzo',
+        waypoints: [
+          { id: 'wp_start', label: 'Bolzano, Alto Adige', lat: 46.4983, lon: 11.3548 },
+          { id: 'wp_via1', label: 'Passo di Costalunga (1752 m)', lat: 46.4045, lon: 11.6085 },
+          { id: 'wp_end', label: 'Predazzo, Val di Fiemme', lat: 46.3135, lon: 11.6015 }
+        ]
+      },
+      sanlugano: {
+        title: 'Bolzano → Ora → Passo San Lugano → Predazzo',
+        waypoints: [
+          { id: 'wp_start', label: 'Bolzano, Alto Adige', lat: 46.4983, lon: 11.3548 },
+          { id: 'wp_via1', label: 'Passo San Lugano (1097 m)', lat: 46.3065, lon: 11.3855 },
+          { id: 'wp_end', label: 'Predazzo, Val di Fiemme', lat: 46.3135, lon: 11.6015 }
+        ]
+      },
+      caldaro: {
+        title: 'Bolzano → Caldaro sulla Strada del Vino',
+        waypoints: [
+          { id: 'wp_start', label: 'Bolzano, Alto Adige', lat: 46.4983, lon: 11.3548 },
+          { id: 'wp_end', label: 'Caldaro sulla Strada del Vino', lat: 46.4132, lon: 11.2463 }
+        ]
+      },
+      merano: {
+        title: 'Bolzano → Merano (MeBo)',
+        waypoints: [
+          { id: 'wp_start', label: 'Bolzano, Alto Adige', lat: 46.4983, lon: 11.3548 },
+          { id: 'wp_end', label: 'Merano, Alto Adige', lat: 46.6713, lon: 11.1594 }
+        ]
+      }
+    };
+
+    const state = {
+      activeTab: 'map',
+      roundTrip: false,
+      routeTitle: 'Bolzano → Passo Costalunga → Predazzo',
+      waypoints: [
+        { id: 'wp_start', label: 'Bolzano, Alto Adige', lat: 46.4983, lon: 11.3548 },
+        { id: 'wp_end', label: 'Predazzo, Val di Fiemme', lat: 46.3135, lon: 11.6015 }
+      ],
+      routePoints: [],
+      vehicle: {
+        preset: 'kodiaq_rs_265',
+        fuelType: 'petrol',
+        prices: {
+          petrol: 1.85,
+          diesel: 1.75
+        },
+        emptyMass: 1830,
+        payloadMass: 150,
+        cx: 0.31,
+        area: 2.68,
+        crr: 0.0115,
+        efficiency: 33.0,
+        useCalibration: false,
+        baseConsumption: 8.2
+      }
+    };
+
+    let mapInstance = null;
+    let osmLayer = null;
+    let topoLayer = null;
+    let routePolyline = null;
+    let waypointMarkers = [];
+    let hoverMarker = null;
+    let telemetryChart = null;
+    let currentSimulatedSeries = [];
+    let toastTimer = null;
+    const geocodeTimers = {};
+
+    // --- TOAST NOTIFICHE ---
+    function showToast(msg) {
+      const banner = document.getElementById('toastBanner');
+      const text = document.getElementById('toastMessage');
+      if (!banner || !text) return;
+      text.textContent = msg;
+      banner.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 4200);
+    }
+
+    function setMapLoading(isLoading, text = 'Calcolo percorso e quote altimetriche...') {
+      const overlay = document.getElementById('mapLoadingOverlay');
+      const label = document.getElementById('mapLoadingText');
+      if (!overlay) return;
+      if (label) label.textContent = text;
+      if (isLoading) {
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+      }
+    }
+
+    // --- PERSISTENZA CONFIGURAZIONE VEICOLO & PREZZI SEPARATI ---
+    function saveVehicleToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.vehicle));
+      } catch (e) {
+        // Ignora eventuali restrizioni Safari Private Mode
+      }
+    }
+
+    function loadVehicleFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.vehicle = {
+            ...state.vehicle,
+            ...parsed,
+            prices: {
+              petrol: parsed?.prices?.petrol ?? 1.85,
+              diesel: parsed?.prices?.diesel ?? 1.75
+            }
+          };
+        }
+      } catch (e) {
+        // Fallback ai default
+      }
+      syncVehicleUI();
+    }
+
+    function getActiveFuelPrice() {
+      const ft = state.vehicle.fuelType === 'diesel' ? 'diesel' : 'petrol';
+      const val = parseFloat(state.vehicle.prices?.[ft]);
+      return (!isNaN(val) && val > 0) ? val : (ft === 'diesel' ? 1.75 : 1.85);
+    }
+
+    function updateVehicleBadges() {
+      const v = state.vehicle;
+      const totalMass = (Number(v.emptyMass) || 0) + (Number(v.payloadMass) || 0);
+      document.getElementById('valTotalMassDisplay').textContent = `${Math.round(totalMass)} kg`;
+      document.getElementById('valEffDisplay').textContent = `${Number(v.efficiency).toFixed(1)}%`;
+
+      const activePrice = getActiveFuelPrice();
+      document.getElementById('valPriceDisplay').textContent = `${activePrice.toFixed(2)} €/L`;
+
+      const petrolBox = document.getElementById('petrolPriceBox');
+      const dieselBox = document.getElementById('dieselPriceBox');
+      const badgePetrol = document.getElementById('badgeActivePetrol');
+      const badgeDiesel = document.getElementById('badgeActiveDiesel');
+
+      if (v.fuelType === 'diesel') {
+        dieselBox.classList.add('border-blue-600', 'ring-2', 'ring-blue-600/20');
+        petrolBox.classList.remove('border-blue-600', 'ring-2', 'ring-blue-600/20');
+        badgeDiesel.classList.remove('hidden');
+        badgePetrol.classList.add('hidden');
+      } else {
+        petrolBox.classList.add('border-blue-600', 'ring-2', 'ring-blue-600/20');
+        dieselBox.classList.remove('border-blue-600', 'ring-2', 'ring-blue-600/20');
+        badgePetrol.classList.remove('hidden');
+        badgeDiesel.classList.add('hidden');
+      }
+
+      const eff = Number(v.efficiency);
+      const badge = document.getElementById('drivingStyleBadge');
+      if (eff >= 37) {
+        badge.textContent = 'Diesel ad alta efficienza / Eco';
+        badge.className = 'inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800';
+      } else if (eff >= 31) {
+        badge.textContent = 'Guida regolare efficiente';
+        badge.className = 'inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-100 text-blue-800';
+      } else if (eff >= 26) {
+        badge.textContent = 'Guida brillante / Salita sostenuta';
+        badge.className = 'inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800';
+      } else {
+        badge.textContent = 'Guida sportiva / Alto carico';
+        badge.className = 'inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-800';
+      }
+    }
+
+    function syncVehicleUI() {
+      const v = state.vehicle;
+      document.getElementById('vehiclePreset').value = v.preset || 'kodiaq_rs_265';
+      document.getElementById('fuelType').value = v.fuelType || 'petrol';
+      document.getElementById('inputPricePetrol').value = Number(v.prices?.petrol ?? 1.85).toFixed(2);
+      document.getElementById('inputPriceDiesel').value = Number(v.prices?.diesel ?? 1.75).toFixed(2);
+      document.getElementById('inputEmptyMass').value = v.emptyMass;
+      document.getElementById('inputPayloadMass').value = v.payloadMass;
+      document.getElementById('inputCx').value = v.cx;
+      document.getElementById('inputArea').value = v.area;
+      document.getElementById('inputCrr').value = v.crr;
+      document.getElementById('inputEfficiency').value = v.efficiency;
+      document.getElementById('useCalibration').checked = Boolean(v.useCalibration);
+      document.getElementById('inputBaseConsumption').value = v.baseConsumption;
+      document.getElementById('inputBaseConsumption').disabled = !v.useCalibration;
+      updateVehicleBadges();
+    }
+
+    function applyPreset(presetKey) {
+      if (presetKey === 'custom' || !VEHICLE_PRESETS[presetKey]) {
+        state.vehicle.preset = 'custom';
+        saveVehicleToStorage();
+        return;
+      }
+      const p = VEHICLE_PRESETS[presetKey];
+      state.vehicle = {
+        ...state.vehicle,
+        preset: presetKey,
+        fuelType: p.fuelType,
+        emptyMass: p.emptyMass,
+        payloadMass: p.payloadMass,
+        cx: p.cx,
+        area: p.area,
+        crr: p.crr,
+        efficiency: p.efficiency,
+        baseConsumption: p.baseConsumption
+      };
+      syncVehicleUI();
+      saveVehicleToStorage();
+      runPhysicsSimulation();
+      showToast(`Profilo attivato: ${p.name}`);
+    }
+
+    // --- DOPPIO MOTORE GEOCODIFICA VELOCE (PHOTON + NOMINATIM) ---
+    async function geocodeSearch(queryText) {
+      const q = (queryText || '').trim();
+      if (q.length < 2) return [];
+
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 4500);
+        const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&lat=46.5&lon=11.35`;
+        const res = await fetch(photonUrl, { signal: controller.signal });
+        clearTimeout(tid);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && Array.isArray(data.features) && data.features.length > 0) {
+            return data.features.map(f => {
+              const p = f.properties || {};
+              const parts = [p.name, p.city || p.town || p.village || p.municipality, p.state, p.country].filter(Boolean);
+              const uniqueParts = [...new Set(parts)];
+              return {
+                label: uniqueParts.join(', ') || q,
+                lat: f.geometry.coordinates[1],
+                lon: f.geometry.coordinates[0]
+              };
+            });
+          }
+        }
+      } catch (err) {
+        // Prosegue con Nominatim fallback
+      }
+
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 5000);
+        const nomUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=5&accept-language=it`;
+        const res = await fetch(nomUrl, { signal: controller.signal });
+        clearTimeout(tid);
+        if (res.ok) {
+          const items = await res.json();
+          if (Array.isArray(items) && items.length > 0) {
+            return items.map(item => ({
+              label: item.display_name.split(',').slice(0, 3).join(', '),
+              lat: parseFloat(item.lat),
+              lon: parseFloat(item.lon)
+            }));
+          }
+        }
+      } catch (err) {
+        // Fallback offline
+      }
+
+      return [];
+    }
+
+    // --- RENDERING UI TAPPE ---
+    function renderWaypointsUI() {
+      const container = document.getElementById('waypointsContainer');
+      if (!container) return;
+      container.innerHTML = '';
+
+      state.waypoints.forEach((wp, idx) => {
+        const isFirst = idx === 0;
+        const isLast = idx === state.waypoints.length - 1;
+        const badgeText = isFirst ? 'A' : (isLast ? 'B' : String(idx));
+        const badgeColor = isFirst
+          ? 'bg-emerald-600 text-white'
+          : (isLast ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white');
+        const placeholder = isFirst
+          ? 'Partenza (es. Bolzano, Via Roma...)'
+          : (isLast ? 'Destinazione (es. Predazzo, Passo Sella...)' : `Tappa intermedia ${idx}`);
+
+        const row = document.createElement('div');
+        row.className = 'relative flex items-center gap-2';
+
+        row.innerHTML = `
+          <span class="w-8 h-8 rounded-full ${badgeColor} flex items-center justify-center text-xs font-black shrink-0 shadow-2xs select-none">
+            ${badgeText}
+          </span>
+          <div class="relative flex-grow">
+            <input
+              type="text"
+              id="wpInput_${idx}"
+              value="${(wp.label || '').replace(/"/g, '&quot;')}"
+              placeholder="${placeholder}"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+              class="w-full bg-slate-50 focus:bg-white border-2 border-slate-300 focus:border-blue-600 rounded-xl px-3.5 py-2.5 pr-9 text-xs sm:text-sm font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-medium focus:outline-none transition"
+            />
+            ${wp.label ? `
+              <button type="button" data-clear-idx="${idx}" title="Cancella testo" class="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 flex items-center justify-center text-xs font-black cursor-pointer">
+                ×
+              </button>
+            ` : ''}
+            <div id="wpDropdown_${idx}" class="autocomplete-dropdown hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-2xl divide-y divide-slate-100"></div>
+          </div>
+          ${(!isFirst && !isLast) ? `
+            <button type="button" data-remove-idx="${idx}" title="Rimuovi tappa" class="w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0 cursor-pointer">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          ` : ''}
+        `;
+
+        container.appendChild(row);
+
+        const inputEl = row.querySelector(`#wpInput_${idx}`);
+        const dropdownEl = row.querySelector(`#wpDropdown_${idx}`);
+
+        inputEl.addEventListener('input', (e) => {
+          const val = e.target.value;
+          state.waypoints[idx].label = val;
+          state.waypoints[idx].lat = null;
+          state.waypoints[idx].lon = null;
+
+          clearTimeout(geocodeTimers[idx]);
+          if (val.trim().length < 2) {
+            dropdownEl.classList.add('hidden');
+            return;
+          }
+
+          geocodeTimers[idx] = setTimeout(async () => {
+            const suggestions = await geocodeSearch(val);
+            if (!suggestions.length) {
+              dropdownEl.classList.add('hidden');
+              return;
+            }
+            dropdownEl.innerHTML = '';
+            suggestions.forEach(item => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'w-full text-left px-3.5 py-2.5 hover:bg-blue-50 active:bg-blue-100 text-xs font-semibold text-slate-800 flex items-center gap-2 cursor-pointer transition';
+              btn.innerHTML = `
+                <span class="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                <span class="truncate">${item.label}</span>
+              `;
+              const selectSuggestion = (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                state.waypoints[idx].label = item.label;
+                state.waypoints[idx].lat = item.lat;
+                state.waypoints[idx].lon = item.lon;
+                inputEl.value = item.label;
+                dropdownEl.classList.add('hidden');
+                renderMapMarkersOnly();
+                if (state.waypoints.filter(w => w.lat !== null && w.lon !== null).length >= 2) {
+                  calculateRouteFromWaypoints();
+                }
+              };
+              btn.addEventListener('pointerdown', selectSuggestion);
+              btn.addEventListener('click', selectSuggestion);
+              dropdownEl.appendChild(btn);
+            });
+            dropdownEl.classList.remove('hidden');
+          }, 260);
+        });
+
+        inputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            dropdownEl.classList.add('hidden');
+            calculateRouteFromWaypoints();
+          }
+        });
+
+        inputEl.addEventListener('blur', () => {
+          setTimeout(() => dropdownEl.classList.add('hidden'), 200);
+        });
+
+        const clearBtn = row.querySelector(`[data-clear-idx="${idx}"]`);
+        if (clearBtn) {
+          clearBtn.addEventListener('click', () => {
+            state.waypoints[idx].label = '';
+            state.waypoints[idx].lat = null;
+            state.waypoints[idx].lon = null;
+            renderWaypointsUI();
+            renderMapMarkersOnly();
+            document.getElementById(`wpInput_${idx}`)?.focus();
+          });
+        }
+
+        const removeBtn = row.querySelector(`[data-remove-idx="${idx}"]`);
+        if (removeBtn) {
+          removeBtn.addEventListener('click', () => {
+            state.waypoints.splice(idx, 1);
+            renderWaypointsUI();
+            renderMapMarkersOnly();
+            if (state.waypoints.filter(w => w.lat !== null).length >= 2) {
+              calculateRouteFromWaypoints();
+            }
+          });
+        }
+      });
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // --- MAPPA LEAFLET INTERATTIVA ---
+    function initMap() {
+      mapInstance = L.map('map', {
+        zoomControl: true,
+        scrollWheelZoom: true
+      }).setView([46.42, 11.48], 10);
+
+      osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+      }).addTo(mapInstance);
+
+      topoLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+        maxZoom: 17,
+        attribution: '© OpenTopoMap'
+      });
+
+      hoverMarker = L.circleMarker([46.4983, 11.3548], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2.5,
+        fillColor: '#2563eb',
+        fillOpacity: 0,
+        opacity: 0
+      }).addTo(mapInstance);
+
+      mapInstance.on('click', async (e) => {
+        if (state.activeTab !== 'map') return;
+        const { lat, lng } = e.latlng;
+        const coordLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+        let targetIdx = state.waypoints.findIndex(w => w.lat === null || w.lon === null);
+        if (targetIdx === -1) {
+          targetIdx = state.waypoints.length - 1;
+        }
+
+        state.waypoints[targetIdx].lat = lat;
+        state.waypoints[targetIdx].lon = lng;
+        state.waypoints[targetIdx].label = coordLabel;
+        renderWaypointsUI();
+        renderMapMarkersOnly();
+
+        try {
+          const revUrl = `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`;
+          const res = await fetch(revUrl);
+          if (res.ok) {
+            const data = await res.json();
+            const p = data?.features?.[0]?.properties;
+            if (p) {
+              const name = [p.name, p.city || p.town || p.village].filter(Boolean).join(', ');
+              if (name) {
+                state.waypoints[targetIdx].label = name;
+                renderWaypointsUI();
+              }
+            }
+          }
+        } catch (err) {
+          // Mantiene coordinate
+        }
+
+        if (state.waypoints.filter(w => w.lat !== null && w.lon !== null).length >= 2) {
+          calculateRouteFromWaypoints();
+        } else {
+          showToast('Punto A impostato! Ora tocca la destinazione sulla mappa o scrivila sopra.');
+        }
+      });
+    }
+
+    function renderMapMarkersOnly() {
+      if (!mapInstance) return;
+      waypointMarkers.forEach(m => mapInstance.removeLayer(m));
+      waypointMarkers = [];
+
+      state.waypoints.forEach((wp, idx) => {
+        if (typeof wp.lat !== 'number' || typeof wp.lon !== 'number') return;
+        const isFirst = idx === 0;
+        const isLast = idx === state.waypoints.length - 1;
+        const label = isFirst ? 'A' : (isLast ? 'B' : String(idx));
+        const bg = isFirst ? '#059669' : (isLast ? '#e11d48' : '#2563eb');
+
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="custom-pin" style="width:28px;height:28px;background:${bg};">${label}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+
+        const marker = L.marker([wp.lat, wp.lon], {
+          icon,
+          draggable: true
+        }).addTo(mapInstance);
+
+        marker.on('dragend', async (ev) => {
+          const pos = ev.target.getLatLng();
+          state.waypoints[idx].lat = pos.lat;
+          state.waypoints[idx].lon = pos.lng;
+          state.waypoints[idx].label = `${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}`;
+          renderWaypointsUI();
+          if (state.waypoints.filter(w => w.lat !== null && w.lon !== null).length >= 2) {
+            await calculateRouteFromWaypoints();
+          }
+        });
+
+        waypointMarkers.push(marker);
+      });
+    }
+
+    function drawRouteOnMap(points, fitBounds = true) {
+      if (!mapInstance || !points || points.length < 2) return;
+      if (routePolyline) {
+        mapInstance.removeLayer(routePolyline);
+      }
+      const latlngs = points.map(p => [p.lat, p.lon]);
+      routePolyline = L.polyline(latlngs, {
+        color: '#2563eb',
+        weight: 5,
+        opacity: 0.9
+      }).addTo(mapInstance);
+
+      renderMapMarkersOnly();
+
+      if (fitBounds) {
+        mapInstance.fitBounds(routePolyline.getBounds(), { padding: [30, 30] });
+      }
+    }
+
+    // --- ALTIMETRIA OPEN-METEO ---
+    async function fetchElevationsForPoints(rawCoords) {
+      const maxSamples = 95;
+      const step = Math.max(1, Math.ceil(rawCoords.length / maxSamples));
+      const sampled = [];
+      for (let i = 0; i < rawCoords.length; i += step) {
+        sampled.push(rawCoords[i]);
+      }
+      if (sampled[sampled.length - 1] !== rawCoords[rawCoords.length - 1]) {
+        sampled.push(rawCoords[rawCoords.length - 1]);
+      }
+
+      const lats = sampled.map(p => p.lat.toFixed(5)).join(',');
+      const lons = sampled.map(p => p.lon.toFixed(5)).join(',');
+      const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`;
+
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 7000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(tid);
+
+      if (!res.ok) throw new Error('Servizio altimetrico non raggiungibile');
+      const data = await res.json();
+      if (!data || !Array.isArray(data.elevation)) {
+        throw new Error('Risposta altimetrica non valida');
+      }
+
+      return sampled.map((pt, i) => ({
+        lat: pt.lat,
+        lon: pt.lon,
+        ele: Number(data.elevation[i]) || 250,
+        speedKmh: pt.speedKmh || 60
+      }));
+    }
+
+    // --- CALCOLO PERCORSO DA PARTENZA / TAPPE / DESTINAZIONE ---
+    async function calculateRouteFromWaypoints() {
+      setMapLoading(true, 'Ricerca località e calcolo percorso...');
+
+      try {
+        for (let i = 0; i < state.waypoints.length; i++) {
+          const wp = state.waypoints[i];
+          if ((wp.lat === null || wp.lon === null) && wp.label && wp.label.trim().length >= 2) {
+            const results = await geocodeSearch(wp.label);
+            if (results.length > 0) {
+              wp.lat = results[0].lat;
+              wp.lon = results[0].lon;
+              wp.label = results[0].label;
+            } else {
+              throw new Error(`Località non trovata: "${wp.label}". Prova ad aggiungere la provincia (es. "${wp.label}, TN").`);
+            }
+          }
+        }
+
+        renderWaypointsUI();
+
+        const validWps = state.waypoints.filter(w => typeof w.lat === 'number' && typeof w.lon === 'number');
+        if (validWps.length < 2) {
+          throw new Error('Inserisci almeno una località di Partenza (A) e una Destinazione (B).');
+        }
+
+        setMapLoading(true, 'Calcolo tracciato stradale OSRM...');
+        const coordString = validWps.map(w => `${w.lon.toFixed(6)},${w.lat.toFixed(6)}`).join(';');
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson&annotations=speed`;
+
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 8000);
+        const osrmRes = await fetch(osrmUrl, { signal: controller.signal });
+        clearTimeout(tid);
+
+        if (!osrmRes.ok) {
+          throw new Error('Server stradale OSRM temporaneamente occupato. Riprova tra qualche secondo.');
+        }
+
+        const osrmData = await osrmRes.json();
+        if (osrmData.code !== 'Ok' || !osrmData.routes || !osrmData.routes[0]) {
+          throw new Error('Nessun percorso stradale trovato tra le località selezionate.');
+        }
+
+        const route = osrmData.routes[0];
+        const geoCoords = route.geometry.coordinates;
+        const legSpeeds = route.legs?.flatMap(l => l.annotation?.speed || []) || [];
+
+        const rawPoints = geoCoords.map((c, idx) => {
+          const ms = legSpeeds[idx];
+          const kmh = (ms && ms > 2) ? Math.min(130, Math.max(25, ms * 3.6)) : 60;
+          return { lat: c[1], lon: c[0], speedKmh: kmh };
+        });
+
+        setMapLoading(true, 'Acquisizione profilo altimetrico reale...');
+        let enrichedPoints;
+        try {
+          enrichedPoints = await fetchElevationsForPoints(rawPoints);
+        } catch (eleErr) {
+          enrichedPoints = rawPoints.filter((_, idx) => idx % Math.max(1, Math.floor(rawPoints.length / 80)) === 0)
+            .map(p => ({ ...p, ele: 350 }));
+          showToast('Altimetria stimata (servizio quote momentaneamente lento).');
+        }
+
+        state.routePoints = enrichedPoints;
+        const shortNames = validWps.map(w => w.label.split(',')[0].trim());
+        state.routeTitle = shortNames.join(' → ');
+
+        drawRouteOnMap(state.routePoints, true);
+        runPhysicsSimulation();
+        showToast(`Percorso calcolato: ${state.routeTitle}`);
+      } catch (err) {
+        showToast(err.message || 'Errore durante il calcolo del percorso.');
+      } finally {
+        setMapLoading(false);
+      }
+    }
+
+    // --- CARICAMENTO & ESPORTAZIONE GPX ---
+    function parseGpxXml(xmlText, fileName = 'tracciato.gpx') {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlText, 'application/xml');
+      const trkpts = Array.from(doc.querySelectorAll('trkpt'));
+      const rtepts = trkpts.length ? trkpts : Array.from(doc.querySelectorAll('rtept'));
+
+      if (rtepts.length < 2) {
+        throw new Error('Il file GPX non contiene abbastanza punti tracciato (<trkpt>).');
+      }
+
+      const noiseThreshold = parseFloat(document.getElementById('gpxNoiseFilter').value) || 2.0;
+      const parsed = [];
+      let lastEle = null;
+
+      rtepts.forEach(pt => {
+        const lat = parseFloat(pt.getAttribute('lat'));
+        const lon = parseFloat(pt.getAttribute('lon'));
+        const eleNode = pt.querySelector('ele');
+        let ele = eleNode ? parseFloat(eleNode.textContent) : (lastEle ?? 250);
+        if (isNaN(ele)) ele = lastEle ?? 250;
+
+        if (lastEle !== null && Math.abs(ele - lastEle) < noiseThreshold) {
+          ele = lastEle;
+        } else {
+          lastEle = ele;
+        }
+
+        if (!isNaN(lat) && !isNaN(lon)) {
+          parsed.push({ lat, lon, ele, speedKmh: 60 });
+        }
+      });
+
+      if (parsed.length < 2) {
+        throw new Error('Coordinate GPX non valide.');
+      }
+
+      state.routePoints = parsed;
+      state.routeTitle = fileName.replace(/\.gpx$/i, '');
+      state.waypoints = [
+        { id: 'wp_start', label: `${state.routeTitle} (Start)`, lat: parsed[0].lat, lon: parsed[0].lon },
+        { id: 'wp_end', label: `${state.routeTitle} (Arrivo)`, lat: parsed[parsed.length - 1].lat, lon: parsed[parsed.length - 1].lon }
+      ];
+      renderWaypointsUI();
+      drawRouteOnMap(state.routePoints, true);
+      runPhysicsSimulation();
+
+      const statusEl = document.getElementById('gpxFileStatus');
+      statusEl.textContent = `Caricato: ${fileName} (${parsed.length} punti)`;
+      statusEl.classList.remove('hidden');
+      showToast(`File GPX "${fileName}" caricato con successo!`);
+    }
+
+    function exportCurrentRouteToGpx() {
+      const pts = state.routePoints.length >= 2 ? state.routePoints : INITIAL_ROUTE_POINTS;
+      const exportPts = state.roundTrip ? [...pts, ...[...pts].reverse().slice(1)] : pts;
+      const safeTitle = (state.routeTitle || 'FuelSim_Percorso').replace(/[<>&'"]/g, '');
+
+      const trkptsXml = exportPts.map(p =>
+        `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><ele>${Math.round(p.ele || 0)}</ele></trkpt>`
+      ).join('\n');
+
+      const gpxContent = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="FuelSim GPX v2.7" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${safeTitle}${state.roundTrip ? ' (Andata + Ritorno)' : ''}</name></metadata>
+  <trk>
+    <name>${safeTitle}</name>
+    <trkseg>
+${trkptsXml}
+    </trkseg>
+  </trk>
+</gpx>`;
+
+      const blob = new Blob([gpxContent], { type: 'application/gpx+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeTitle.replace(/\s+/g, '_').toLowerCase()}${state.roundTrip ? '_AR' : ''}.gpx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('File .GPX scaricato!');
+    }
+
+    // --- MOTORE FISICO DI SIMULAZIONE ---
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function simulateSegmentSequence(points, overrideSpeedKmh = null) {
+      const v = state.vehicle;
+      const totalMass = (Number(v.emptyMass) || 1500) + (Number(v.payloadMass) || 0);
+      const cx = Number(v.cx) || 0.32;
+      const area = Number(v.area) || 2.5;
+      const crr = Number(v.crr) || 0.012;
+      const eta = Math.max(0.12, (Number(v.efficiency) || 32) / 100);
+      const fuelJPerLiter = (PHYSICS.FUEL_MJ_L[v.fuelType] || 34.2) * 1e6;
+
+      let calibFactor = 1.0;
+      if (v.useCalibration && Number(v.baseConsumption) > 0) {
+        const vRef = 90 / 3.6;
+        const fAeroRef = 0.5 * PHYSICS.RHO_AIR * cx * area * vRef * vRef;
+        const fRollRef = crr * totalMass * PHYSICS.G;
+        const energy100kmJ = (fAeroRef + fRollRef) * 100000;
+        const theoL100 = energy100kmJ / (eta * fuelJPerLiter);
+        if (theoL100 > 0.5) {
+          calibFactor = Number(v.baseConsumption) / theoL100;
+        }
+      }
+
+      let distM = 0;
+      let eleGain = 0;
+      let eleLoss = 0;
+      let maxEle = points[0]?.ele ?? 0;
+      let maxSlopePct = 0;
+
+      let eClimbJ = 0;
+      let eAeroJ = 0;
+      let eRollJ = 0;
+      let totalTimeSec = 0;
+
+      const series = [{
+        distKm: 0,
+        ele: points[0]?.ele ?? 0,
+        liters: 0,
+        lat: points[0]?.lat,
+        lon: points[0]?.lon
+      }];
+
+      for (let i = 1; i < points.length; i++) {
+        const p1 = points[i - 1];
+        const p2 = points[i];
+        const segDist = haversineMeters(p1.lat, p1.lon, p2.lat, p2.lon);
+        if (segDist < 0.5) continue;
+
+        const dEle = (p2.ele || 0) - (p1.ele || 0);
+        if (p2.ele > maxEle) maxEle = p2.ele;
+        if (dEle > 0) eleGain += dEle;
+        else eleLoss += Math.abs(dEle);
+
+        const slopePct = (dEle / segDist) * 100;
+        if (Math.abs(slopePct) > maxSlopePct && Math.abs(slopePct) < 35) {
+          maxSlopePct = Math.abs(slopePct);
+        }
+
+        const speedKmh = overrideSpeedKmh || p2.speedKmh || 60;
+        const speedMs = Math.max(4, speedKmh / 3.6);
+        totalTimeSec += segDist / speedMs;
+
+        const fGrav = totalMass * PHYSICS.G * (dEle / segDist);
+        const fAero = 0.5 * PHYSICS.RHO_AIR * cx * area * speedMs * speedMs;
+        const fRoll = crr * totalMass * PHYSICS.G;
+        const fTotal = fGrav + fAero + fRoll;
+
+        if (fTotal > 0) {
+          const eSeg = fTotal * segDist;
+          const ePosClimb = dEle > 0 ? (totalMass * PHYSICS.G * dEle) : 0;
+          const ePosAero = fAero * segDist;
+          const ePosRoll = fRoll * segDist;
+          const sumPos = ePosClimb + ePosAero + ePosRoll;
+
+          if (sumPos > 0) {
+            eClimbJ += eSeg * (ePosClimb / sumPos);
+            eAeroJ += eSeg * (ePosAero / sumPos);
+            eRollJ += eSeg * (ePosRoll / sumPos);
+          }
+        }
+
+        distM += segDist;
+        const curWheelJ = eClimbJ + eAeroJ + eRollJ;
+        const curLiters = (curWheelJ / (eta * fuelJPerLiter)) * calibFactor;
+
+        series.push({
+          distKm: distM / 1000,
+          ele: p2.ele || 0,
+          liters: curLiters,
+          lat: p2.lat,
+          lon: p2.lon
+        });
+      }
+
+      const totalWheelJ = eClimbJ + eAeroJ + eRollJ;
+      const totalLiters = (totalWheelJ / (eta * fuelJPerLiter)) * calibFactor;
+      const litersClimb = (eClimbJ / (eta * fuelJPerLiter)) * calibFactor;
+      const litersAero = (eAeroJ / (eta * fuelJPerLiter)) * calibFactor;
+      const litersRoll = (eRollJ / (eta * fuelJPerLiter)) * calibFactor;
+
+      return {
+        distKm: distM / 1000,
+        eleGain,
+        eleLoss,
+        maxEle,
+        maxSlopePct,
+        durationMin: Math.max(1, Math.round(totalTimeSec / 60)),
+        totalWheelKwh: totalWheelJ / 3.6e6,
+        totalLiters,
+        litersClimb,
+        litersAero,
+        litersRoll,
+        calibFactor,
+        series
+      };
+    }
+
+    function simulateManualMode() {
+      const distKm = Math.max(0.1, parseFloat(document.getElementById('manualDist').value) || 50);
+      const gainM = Math.max(0, parseFloat(document.getElementById('manualEleGain').value) || 0);
+      const lossM = Math.max(0, parseFloat(document.getElementById('manualEleLoss').value) || 0);
+      const speedKmh = parseFloat(document.getElementById('manualSpeed').value) || 55;
+
+      const pts = [
+        { lat: 46.49, lon: 11.35, ele: 260, speedKmh },
+        { lat: 46.40, lon: 11.60, ele: 260 + gainM, speedKmh },
+        { lat: 46.31, lon: 11.60, ele: Math.max(0, 260 + gainM - lossM), speedKmh }
+      ];
+
+      const outRes = simulateSegmentSequence(pts, speedKmh);
+      outRes.distKm = distKm;
+      outRes.durationMin = Math.max(1, Math.round((distKm / speedKmh) * 60));
+
+      const v = state.vehicle;
+      const totalMass = (Number(v.emptyMass) || 1500) + (Number(v.payloadMass) || 0);
+      const speedMs = speedKmh / 3.6;
+      const fAero = 0.5 * PHYSICS.RHO_AIR * (Number(v.cx) || 0.32) * (Number(v.area) || 2.5) * speedMs * speedMs;
+      const fRoll = (Number(v.crr) || 0.012) * totalMass * PHYSICS.G;
+      const eta = Math.max(0.12, (Number(v.efficiency) || 32) / 100);
+      const fuelJPerLiter = (PHYSICS.FUEL_MJ_L[v.fuelType] || 34.2) * 1e6;
+
+      const eClimbJ = totalMass * PHYSICS.G * gainM;
+      const eAeroJ = fAero * distKm * 1000;
+      const eRollJ = fRoll * distKm * 1000;
+
+      const descentCreditJ = Math.min(eAeroJ + eRollJ, totalMass * PHYSICS.G * lossM * 0.65);
+      const netWheelJ = Math.max(0, eClimbJ + eAeroJ + eRollJ - descentCreditJ);
+
+      outRes.totalWheelKwh = netWheelJ / 3.6e6;
+      outRes.totalLiters = (netWheelJ / (eta * fuelJPerLiter)) * outRes.calibFactor;
+      outRes.litersClimb = (eClimbJ / (eta * fuelJPerLiter)) * outRes.calibFactor;
+      outRes.litersAero = (Math.max(0, eAeroJ - descentCreditJ * 0.5) / (eta * fuelJPerLiter)) * outRes.calibFactor;
+      outRes.litersRoll = (Math.max(0, eRollJ - descentCreditJ * 0.5) / (eta * fuelJPerLiter)) * outRes.calibFactor;
+      outRes.eleGain = gainM;
+      outRes.eleLoss = lossM;
+      outRes.maxEle = 260 + gainM;
+      outRes.series = [
+        { distKm: 0, ele: 260, liters: 0 },
+        { distKm: distKm * 0.5, ele: 260 + gainM, liters: outRes.totalLiters * 0.78 },
+        { distKm: distKm, ele: Math.max(0, 260 + gainM - lossM), liters: outRes.totalLiters }
+      ];
+
+      if (!state.roundTrip) {
+        return { main: outRes, outbound: outRes, inbound: null };
+      }
+
+      const inGain = lossM;
+      const inLoss = gainM;
+      const eClimbIn = totalMass * PHYSICS.G * inGain;
+      const descentIn = Math.min(eAeroJ + eRollJ, totalMass * PHYSICS.G * inLoss * 0.65);
+      const netWheelIn = Math.max(0, eClimbIn + eAeroJ + eRollJ - descentIn);
+      const inLiters = (netWheelIn / (eta * fuelJPerLiter)) * outRes.calibFactor;
+
+      const inRes = {
+        distKm,
+        eleGain: inGain,
+        eleLoss: inLoss,
+        totalLiters: inLiters
+      };
+
+      const combined = {
+        ...outRes,
+        distKm: distKm * 2,
+        eleGain: gainM + inGain,
+        eleLoss: lossM + inLoss,
+        durationMin: outRes.durationMin * 2,
+        totalWheelKwh: outRes.totalWheelKwh + netWheelIn / 3.6e6,
+        totalLiters: outRes.totalLiters + inLiters,
+        litersClimb: outRes.litersClimb + (eClimbIn / (eta * fuelJPerLiter)) * outRes.calibFactor,
+        litersAero: outRes.litersAero * 1.85,
+        litersRoll: outRes.litersRoll * 1.85,
+        series: [
+          ...outRes.series,
+          { distKm: distKm * 1.5, ele: 260 + gainM, liters: outRes.totalLiters + inLiters * 0.65 },
+          { distKm: distKm * 2, ele: 260, liters: outRes.totalLiters + inLiters }
+        ]
+      };
+
+      return { main: combined, outbound: outRes, inbound: inRes };
+    }
+
+    function runPhysicsSimulation() {
+      const price = getActiveFuelPrice();
+      const calibNote = document.getElementById('calibrationNote');
+
+      let simPack;
+      if (state.activeTab === 'manual') {
+        simPack = simulateManualMode();
+        document.getElementById('activeRouteName').textContent = 'Calcolo Manuale Personalizzato';
+      } else {
+        const pts = state.routePoints.length >= 2 ? state.routePoints : INITIAL_ROUTE_POINTS;
+        const speedOverride = state.activeTab === 'gpx'
+          ? (parseFloat(document.getElementById('gpxSpeedOverride').value) || null)
+          : null;
+
+        const outbound = simulateSegmentSequence(pts, speedOverride);
+        document.getElementById('activeRouteName').textContent = state.routeTitle || 'Percorso Selezionato';
+
+        if (!state.roundTrip) {
+          simPack = { main: outbound, outbound, inbound: null };
+        } else {
+          const reversedPts = [...pts].reverse();
+          const inbound = simulateSegmentSequence(reversedPts, speedOverride);
+          const fullPts = [...pts, ...reversedPts.slice(1)];
+          const combined = simulateSegmentSequence(fullPts, speedOverride);
+          simPack = { main: combined, outbound, inbound };
+        }
+      }
+
+      const res = simPack.main;
+      if (state.vehicle.useCalibration) {
+        calibNote.classList.remove('hidden');
+        document.getElementById('calibrationFactorDisplay').textContent = `${res.calibFactor.toFixed(2)}x`;
+      } else {
+        calibNote.classList.add('hidden');
+      }
+
+      const totalCost = res.totalLiters * price;
+      const kmPerL = res.totalLiters > 0 ? (res.distKm / res.totalLiters) : 0;
+      const lPer100 = res.distKm > 0 ? ((res.totalLiters / res.distKm) * 100) : 0;
+      const costPerKm = res.distKm > 0 ? (totalCost / res.distKm) : 0;
+
+      document.getElementById('kpiLitersLabel').textContent = state.roundTrip ? 'Litri Totali (A/R)' : 'Litri Totali';
+      document.getElementById('kpiTotalLiters').textContent = res.totalLiters.toFixed(2);
+      document.getElementById('kpiEnergyWheel').textContent = `Energia ruote: ${res.totalWheelKwh.toFixed(1)} kWh`;
+      document.getElementById('kpiTotalCost').textContent = totalCost.toFixed(2);
+      document.getElementById('kpiCostPerKm').textContent = `${costPerKm.toFixed(2)} €/km`;
+      document.getElementById('kpiKmPerL').textContent = kmPerL.toFixed(1);
+      document.getElementById('kpiLPer100').textContent = `${lPer100.toFixed(1)} L / 100 km`;
+      document.getElementById('kpiDistance').textContent = res.distKm.toFixed(1);
+      document.getElementById('kpiEleGain').textContent = `+${Math.round(res.eleGain)} m`;
+      document.getElementById('kpiEleLoss').textContent = `-${Math.round(res.eleLoss)} m`;
+
+      const hrs = Math.floor(res.durationMin / 60);
+      const mins = res.durationMin % 60;
+      document.getElementById('estDurationDisplay').textContent =
+        `Tempo stimato: ${hrs > 0 ? hrs + 'h ' : ''}${mins} min`;
+
+      const sumL = Math.max(0.0001, res.litersClimb + res.litersAero + res.litersRoll);
+      const pctClimb = Math.round((res.litersClimb / sumL) * 100);
+      const pctAero = Math.round((res.litersAero / sumL) * 100);
+      const pctRoll = Math.max(0, 100 - pctClimb - pctAero);
+
+      document.getElementById('barClimb').style.width = `${pctClimb}%`;
+      document.getElementById('barAero').style.width = `${pctAero}%`;
+      document.getElementById('barRoll').style.width = `${pctRoll}%`;
+
+      document.getElementById('bdClimbLiters').textContent = `${res.litersClimb.toFixed(2)} L`;
+      document.getElementById('bdClimbPct').textContent = `${pctClimb}%`;
+      document.getElementById('bdAeroLiters').textContent = `${res.litersAero.toFixed(2)} L`;
+      document.getElementById('bdAeroPct').textContent = `${pctAero}%`;
+      document.getElementById('bdRollLiters').textContent = `${res.litersRoll.toFixed(2)} L`;
+      document.getElementById('bdRollPct').textContent = `${pctRoll}%`;
+      document.getElementById('slopeSummaryBadge').textContent =
+        `Pendenza max: ${res.maxSlopePct.toFixed(1)}% • Quota max: ${Math.round(res.maxEle)} m`;
+
+      const rtCard = document.getElementById('roundTripSummaryCard');
+      if (state.roundTrip && simPack.inbound) {
+        rtCard.classList.remove('hidden');
+        const out = simPack.outbound;
+        const ret = simPack.inbound;
+        document.getElementById('rtOutDist').textContent = `${out.distKm.toFixed(1)} km`;
+        document.getElementById('rtOutLiters').textContent = `${out.totalLiters.toFixed(2)} L`;
+        document.getElementById('rtOutCost').textContent = `${(out.totalLiters * price).toFixed(2)} €`;
+        document.getElementById('rtOutEle').textContent = `Salita D+: +${Math.round(out.eleGain)} m`;
+
+        document.getElementById('rtRetDist').textContent = `${ret.distKm.toFixed(1)} km`;
+        document.getElementById('rtRetLiters').textContent = `${ret.totalLiters.toFixed(2)} L`;
+        document.getElementById('rtRetCost').textContent = `${(ret.totalLiters * price).toFixed(2)} €`;
+        document.getElementById('rtRetEle').textContent = `Salita D+: +${Math.round(ret.eleGain)} m`;
+
+        document.getElementById('rtTotDist').textContent = `${res.distKm.toFixed(1)} km`;
+        document.getElementById('rtTotLiters').textContent = `${res.totalLiters.toFixed(2)} L`;
+        document.getElementById('rtTotCost').textContent = `${totalCost.toFixed(2)} €`;
+        document.getElementById('rtTotAvg').textContent = `Media A/R: ${kmPerL.toFixed(1)} km/L (${lPer100.toFixed(1)} L/100km)`;
+      } else {
+        rtCard.classList.add('hidden');
+      }
+
+      currentSimulatedSeries = res.series;
+      updateTelemetryChart(res.series);
+    }
+
+    // --- GRAFICO CHART.JS SINCRONIZZATO CON LA MAPPA ---
+    function updateTelemetryChart(series) {
+      const ctx = document.getElementById('telemetryChart').getContext('2d');
+      const labels = series.map(s => `${s.distKm.toFixed(1)} km`);
+      const eleData = series.map(s => Math.round(s.ele));
+      const litersData = series.map(s => Number(s.liters.toFixed(2)));
+
+      if (telemetryChart) {
+        telemetryChart.data.labels = labels;
+        telemetryChart.data.datasets[0].data = eleData;
+        telemetryChart.data.datasets[1].data = litersData;
+        telemetryChart.update('none');
+        return;
+      }
+
+      telemetryChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Quota (m s.l.m.)',
+              data: eleData,
+              yAxisID: 'yEle',
+              borderColor: '#0284c7',
+              backgroundColor: 'rgba(56, 189, 248, 0.25)',
+              borderWidth: 2,
+              fill: true,
+              pointRadius: 0,
+              pointHoverRadius: 5,
+              tension: 0.25
+            },
+            {
+              label: 'Litri cumulati (L)',
+              data: litersData,
+              yAxisID: 'yLiters',
+              borderColor: '#f97316',
+              backgroundColor: '#f97316',
+              borderWidth: 3,
+              fill: false,
+              pointRadius: 0,
+              pointHoverRadius: 6,
+              tension: 0.2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
+          onHover: (event, elements) => {
+            if (!hoverMarker || !elements || elements.length === 0) return;
+            const idx = elements[0].index;
+            const pt = currentSimulatedSeries[idx];
+            if (pt && typeof pt.lat === 'number' && typeof pt.lon === 'number') {
+              hoverMarker.setLatLng([pt.lat, pt.lon]);
+              hoverMarker.setStyle({ opacity: 1, fillOpacity: 1 });
+            }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              titleFont: { family: 'Inter', weight: 'bold' },
+              bodyFont: { family: 'Inter' },
+              padding: 10,
+              cornerRadius: 10
+            }
+          },
+          scales: {
+            x: {
+              ticks: {
+                maxTicksLimit: 7,
+                font: { size: 10, family: 'Inter' },
+                color: '#64748b'
+              },
+              grid: { display: false }
+            },
+            yEle: {
+              type: 'linear',
+              position: 'left',
+              ticks: {
+                font: { size: 10, family: 'Inter' },
+                color: '#0369a1',
+                callback: v => `${v} m`
+              },
+              grid: { color: '#f1f5f9' }
+            },
+            yLiters: {
+              type: 'linear',
+              position: 'right',
+              beginAtZero: true,
+              ticks: {
+                font: { size: 10, family: 'Inter', weight: 'bold' },
+                color: '#ea580c',
+                callback: v => `${v} L`
+              },
+              grid: { drawOnChartArea: false }
+            }
+          }
+        }
+      });
+    }
+
+    // --- GESTIONE TAB E TOGGLE ROUND-TRIP ---
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      const tabs = {
+        map: { btn: 'tabBtnMap', panel: 'panelMap' },
+        gpx: { btn: 'tabBtnGpx', panel: 'panelGpx' },
+        manual: { btn: 'tabBtnManual', panel: 'panelManual' }
+      };
+
+      Object.entries(tabs).forEach(([key, ids]) => {
+        const btn = document.getElementById(ids.btn);
+        const panel = document.getElementById(ids.panel);
+        if (key === tabName) {
+          btn.className = 'flex items-center justify-center gap-1.5 py-3 px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-extrabold bg-white text-blue-600 shadow-xs border border-slate-300 transition cursor-pointer';
+          panel.classList.remove('hidden');
+        } else {
+          btn.className = 'flex items-center justify-center gap-1.5 py-3 px-2 sm:px-3 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 hover:bg-white/70 transition cursor-pointer';
+          panel.classList.add('hidden');
+        }
+      });
+
+      const mapWrapper = document.getElementById('sharedMapWrapper');
+      if (tabName === 'manual') {
+        mapWrapper.classList.add('hidden');
+      } else {
+        mapWrapper.classList.remove('hidden');
+        setTimeout(() => mapInstance && mapInstance.invalidateSize(), 60);
+      }
+
+      runPhysicsSimulation();
+    }
+
+    function toggleRoundTrip() {
+      state.roundTrip = !state.roundTrip;
+      const buttons = [
+        document.getElementById('btnToggleRoundTrip'),
+        document.getElementById('btnToggleRoundTripMap'),
+        document.getElementById('btnToggleRoundTripGpx'),
+        document.getElementById('btnToggleRoundTripManual')
+      ];
+
+      buttons.forEach(btn => {
+        if (!btn) return;
+        btn.setAttribute('aria-pressed', String(state.roundTrip));
+        const pill = btn.querySelector('.rt-pill');
+        if (state.roundTrip) {
+          btn.classList.add('border-blue-600', 'bg-blue-50', 'text-blue-900');
+          btn.classList.remove('border-slate-300', 'bg-slate-50', 'text-slate-800');
+          if (pill) {
+            pill.textContent = 'ON';
+            pill.className = 'rt-pill px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white';
+          }
+        } else {
+          btn.classList.remove('border-blue-600', 'bg-blue-50', 'text-blue-900');
+          btn.classList.add('border-slate-300', 'bg-slate-50', 'text-slate-800');
+          if (pill) {
+            pill.textContent = 'OFF';
+            pill.className = 'rt-pill px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700';
+          }
+        }
+      });
+
+      runPhysicsSimulation();
+    }
+
+    function loadQuickPresetRoute(key) {
+      const qr = QUICK_ROUTES[key] || QUICK_ROUTES.costalunga;
+      state.waypoints = qr.waypoints.map(w => ({ ...w }));
+      renderWaypointsUI();
+      renderMapMarkersOnly();
+      if (key === 'costalunga') {
+        state.routePoints = [...INITIAL_ROUTE_POINTS];
+        state.routeTitle = qr.title;
+        drawRouteOnMap(state.routePoints, true);
+        runPhysicsSimulation();
+      }
+      calculateRouteFromWaypoints();
+    }
+
+    // --- INIZIALIZZAZIONE EVENTI ---
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) lucide.createIcons();
+
+      loadVehicleFromStorage();
+      initMap();
+      renderWaypointsUI();
+
+      state.routePoints = [...INITIAL_ROUTE_POINTS];
+      drawRouteOnMap(state.routePoints, true);
+      runPhysicsSimulation();
+
+      // Tab listeners
+      document.getElementById('tabBtnMap').addEventListener('click', () => switchTab('map'));
+      document.getElementById('tabBtnGpx').addEventListener('click', () => switchTab('gpx'));
+      document.getElementById('tabBtnManual').addEventListener('click', () => switchTab('manual'));
+
+      // Scorciatoie tratte rapide 1-tap
+      document.querySelectorAll('[data-quick-route]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          loadQuickPresetRoute(btn.getAttribute('data-quick-route'));
+        });
+      });
+
+      // Round-Trip toggles
+      ['btnToggleRoundTrip', 'btnToggleRoundTripMap', 'btnToggleRoundTripGpx', 'btnToggleRoundTripManual'].forEach(id => {
+        document.getElementById(id)?.addEventListener('click', toggleRoundTrip);
+      });
+
+      // Azioni Mappa & Waypoints
+      document.getElementById('btnAddWaypoint').addEventListener('click', () => {
+        const insertIdx = Math.max(1, state.waypoints.length - 1);
+        state.waypoints.splice(insertIdx, 0, {
+          id: `wp_${Date.now()}`,
+          label: '',
+          lat: null,
+          lon: null
+        });
+        renderWaypointsUI();
+        document.getElementById(`wpInput_${insertIdx}`)?.focus();
+      });
+
+      document.getElementById('btnSwapWaypoints').addEventListener('click', async () => {
+        state.waypoints.reverse();
+        renderWaypointsUI();
+        renderMapMarkersOnly();
+        if (state.waypoints.filter(w => w.lat !== null).length >= 2) {
+          await calculateRouteFromWaypoints();
+        }
+      });
+
+      document.getElementById('btnClearMapRoute').addEventListener('click', () => {
+        state.waypoints = [
+          { id: 'wp_start', label: '', lat: null, lon: null },
+          { id: 'wp_end', label: '', lat: null, lon: null }
+        ];
+        state.routePoints = [];
+        if (routePolyline) {
+          mapInstance.removeLayer(routePolyline);
+          routePolyline = null;
+        }
+        renderWaypointsUI();
+        renderMapMarkersOnly();
+        document.getElementById('wpInput_0')?.focus();
+        showToast('Campi svuotati: scrivi Partenza (A) e Destinazione (B).');
+      });
+
+      document.getElementById('btnCalculateRoute').addEventListener('click', calculateRouteFromWaypoints);
+
+      // Layer Mappa
+      document.getElementById('btnLayerOsm').addEventListener('click', () => {
+        mapInstance.removeLayer(topoLayer);
+        osmLayer.addTo(mapInstance);
+        document.getElementById('btnLayerOsm').className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white transition cursor-pointer';
+        document.getElementById('btnLayerTopo').className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer';
+      });
+      document.getElementById('btnLayerTopo').addEventListener('click', () => {
+        mapInstance.removeLayer(osmLayer);
+        topoLayer.addTo(mapInstance);
+        document.getElementById('btnLayerTopo').className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white transition cursor-pointer';
+        document.getElementById('btnLayerOsm').className = 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer';
+      });
+
+      // Header & GPX Export
+      document.getElementById('btnLoadDemoGpxTab').addEventListener('click', () => loadQuickPresetRoute('costalunga'));
+      document.getElementById('btnExportGpxHeader').addEventListener('click', exportCurrentRouteToGpx);
+
+      // Upload GPX (click + drag & drop)
+      const dropzone = document.getElementById('gpxDropzone');
+      const fileInput = document.getElementById('gpxFileInput');
+
+      dropzone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            parseGpxXml(ev.target.result, file.name);
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('border-blue-600', 'bg-blue-50');
+      });
+      dropzone.addEventListener('dragleave', () => {
+        dropzone.classList.remove('border-blue-600', 'bg-blue-50');
+      });
+      dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('border-blue-600', 'bg-blue-50');
+        const file = e.dataTransfer?.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            parseGpxXml(ev.target.result, file.name);
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('gpxNoiseFilter').addEventListener('input', (e) => {
+        document.getElementById('valNoiseDisplay').textContent = `${parseFloat(e.target.value).toFixed(1)} m`;
+      });
+      document.getElementById('gpxSpeedOverride').addEventListener('input', (e) => {
+        document.getElementById('valGpxSpeedDisplay').textContent = `${e.target.value} km/h`;
+        runPhysicsSimulation();
+      });
+
+      // Input Calcolo Manuale
+      ['manualDist', 'manualEleGain', 'manualEleLoss'].forEach(id => {
+        document.getElementById(id).addEventListener('input', runPhysicsSimulation);
+      });
+      document.getElementById('manualSpeed').addEventListener('input', (e) => {
+        document.getElementById('valManualSpeedDisplay').textContent = `${e.target.value} km/h`;
+        runPhysicsSimulation();
+      });
+
+      // Configurazione Veicolo & Prezzi Benzina / Diesel
+      document.getElementById('vehiclePreset').addEventListener('change', (e) => {
+        applyPreset(e.target.value);
+      });
+
+      document.getElementById('fuelType').addEventListener('change', (e) => {
+        state.vehicle.fuelType = e.target.value;
+        state.vehicle.preset = 'custom';
+        document.getElementById('vehiclePreset').value = 'custom';
+        updateVehicleBadges();
+        saveVehicleToStorage();
+        runPhysicsSimulation();
+      });
+
+      document.getElementById('inputPricePetrol').addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!isNaN(val) && val > 0) {
+          state.vehicle.prices.petrol = val;
+          updateVehicleBadges();
+          saveVehicleToStorage();
+          runPhysicsSimulation();
+        }
+      });
+
+      document.getElementById('inputPriceDiesel').addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!isNaN(val) && val > 0) {
+          state.vehicle.prices.diesel = val;
+          updateVehicleBadges();
+          saveVehicleToStorage();
+          runPhysicsSimulation();
+        }
+      });
+
+      const paramMap = {
+        inputEmptyMass: 'emptyMass',
+        inputPayloadMass: 'payloadMass',
+        inputCx: 'cx',
+        inputArea: 'area',
+        inputCrr: 'crr',
+        inputEfficiency: 'efficiency',
+        inputBaseConsumption: 'baseConsumption'
+      };
+
+      Object.entries(paramMap).forEach(([elId, prop]) => {
+        document.getElementById(elId).addEventListener('input', (e) => {
+          const val = parseFloat(e.target.value);
+          if (!isNaN(val)) {
+            state.vehicle[prop] = val;
+            if (prop !== 'baseConsumption' && prop !== 'payloadMass') {
+              state.vehicle.preset = 'custom';
+              document.getElementById('vehiclePreset').value = 'custom';
+            }
+            updateVehicleBadges();
+            saveVehicleToStorage();
+            runPhysicsSimulation();
+          }
+        });
+      });
+
+      document.getElementById('useCalibration').addEventListener('change', (e) => {
+        state.vehicle.useCalibration = e.target.checked;
+        document.getElementById('inputBaseConsumption').disabled = !e.target.checked;
+        saveVehicleToStorage();
+        runPhysicsSimulation();
+      });
+
+      document.getElementById('btnResetVehicle').addEventListener('click', () => {
+        const savedPrices = { ...state.vehicle.prices };
+        state.vehicle = {
+          preset: 'kodiaq_rs_265',
+          prices: savedPrices,
+          useCalibration: false,
+          ...VEHICLE_PRESETS.kodiaq_rs_265
+        };
+        syncVehicleUI();
+        saveVehicleToStorage();
+        runPhysicsSimulation();
+        showToast('Ripristinato profilo Škoda Kodiaq RS 2.0 TSI 4x4 265 CV.');
+      });
+    });
+  </script>
+</body>
+</html>
